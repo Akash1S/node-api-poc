@@ -1,0 +1,97 @@
+import { Request, Response, NextFunction } from 'express';
+import { trace } from '@opentelemetry/api';
+import { submitEvalsBatch, isInitialized } from '@nirikshaai/sdk';
+import { requestCounter, requestDuration, errorCounter } from '../metrics';
+
+// Scores API latency: < 50ms = excellent, < 200ms = ok, < 1000ms = slow, >= 1000ms = critical
+function latencyScore(ms: number): { score: number; label: string } {
+  if (ms < 50)   return { score: 1.0, label: 'fast' };
+  if (ms < 200)  return { score: 0.7, label: 'acceptable' };
+  if (ms < 1000) return { score: 0.3, label: 'slow' };
+  return           { score: 0.0, label: 'critical' };
+}
+
+export function requestLogger() {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const startMs = Date.now();
+    // Capture span NOW — inside res.on('finish') the async context is gone
+    const span = trace.getActiveSpan();
+
+    res.on('finish', async () => {
+      const latencyMs = Date.now() - startMs;
+      const status    = res.statusCode;
+      const route     = (req.route?.path as string | undefined) ?? req.path;
+      const method    = req.method;
+
+      // ── Enrich the active OTel span ──────────────────────────
+      if (span) {
+        span.setAttribute('http.status_code',       status);
+        span.setAttribute('http.response_time_ms',  latencyMs);
+        span.setAttribute('http.route',             route);
+        span.setAttribute('client.ip',              req.ip ?? 'unknown');
+        span.setAttribute('http.user_agent',        (req.get('user-agent') ?? 'unknown').slice(0, 200));
+        // Sanitize user-controlled header — alphanumeric + hyphens only, max 64 chars
+        const rawReqId = String(req.headers['x-request-id'] ?? '');
+        const safeReqId = rawReqId.replace(/[^a-zA-Z0-9\-]/g, '').slice(0, 64);
+        span.setAttribute('http.request_id', safeReqId);
+      }
+
+      // ── Custom metrics ───────────────────────────────────────
+      requestCounter.add(1,        { route, method, status: String(status) });
+      requestDuration.record(latencyMs, { route, method });
+      if (status >= 500) {
+        errorCounter.add(1, { route, method, error_type: '5xx' });
+      } else if (status >= 400) {
+        errorCounter.add(1, { route, method, error_type: '4xx' });
+      }
+
+      // ── Structured log (captured by Niriksha enableLogs) ─────
+      console.log(JSON.stringify({
+        type:       'http_request',
+        method,
+        path:       req.path,
+        route,
+        status,
+        latency_ms: latencyMs,
+        ip:         req.ip,
+        user_agent: (req.get('user-agent') ?? '').slice(0, 200),
+        trace_id:   span?.spanContext().traceId,
+        timestamp:  new Date().toISOString(),
+      }));
+
+      // ── Evals ─────────────────────────────────────────────────
+      const traceId = span?.spanContext().traceId;
+      if (!isInitialized() || !traceId || req.path === '/health') return;
+
+      const { score: lScore, label: lLabel } = latencyScore(latencyMs);
+      const eScore = status < 400 ? 1.0 : status < 500 ? 0.5 : 0.0;
+      const eLabel = status < 400 ? 'pass' : status < 500 ? 'client_error' : 'fail';
+
+      try {
+        const result = await submitEvalsBatch([
+          {
+            traceId,
+            metricName:  'api_latency',
+            score:        lScore,
+            label:        lLabel,
+            evalType:    'rule_based',
+            explanation: `${method} ${route} — ${latencyMs}ms (HTTP ${status})`,
+          },
+          {
+            traceId,
+            metricName:  'api_health',
+            score:        eScore,
+            label:        eLabel,
+            evalType:    'rule_based',
+            explanation: `HTTP ${status} on ${method} ${route}`,
+          },
+        ]);
+        if (result?.error) console.warn('[Eval] Request evals error:', result.error);
+      } catch (err: any) {
+        console.warn('[Eval] Request evals failed:', err.message);
+      }
+    });
+
+    next();
+  };
+}
