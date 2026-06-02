@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "ts-node --require ./src/instrumentation.ts src/index.ts",
     "build": "tsc",
-    "start": "node --require ./dist/instrumentation.js dist/index.js"
+    "start": "node --require ./dist/instrumentation.js dist/index.js",
+    "check:niriksha": "ts-node src/checkNirikshaTransports.ts"
   },
   "dependencies": {
     "@nirikshaai/sdk": "latest",

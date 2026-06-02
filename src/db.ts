@@ -1,4 +1,4 @@
-import { Pool, QueryResult } from 'pg';
+import { Pool, PoolClient, QueryResult } from 'pg';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { dbQueryDuration } from './metrics';
 
@@ -25,7 +25,11 @@ pool.on('error', (err) => {
 });
 
 // ── Timed query wrapper — records duration + adds DB span attrs
-export async function query(text: string, params?: any[]): Promise<QueryResult> {
+type Queryable = {
+  query: (text: string, params?: any[]) => Promise<QueryResult>;
+};
+
+async function runQuery(db: Queryable, text: string, params?: any[]): Promise<QueryResult> {
   const operation = text.trim().split(/\s+/)[0].toUpperCase(); // SELECT / INSERT / UPDATE / DELETE
   const startMs   = Date.now();
 
@@ -39,7 +43,7 @@ export async function query(text: string, params?: any[]): Promise<QueryResult> 
   }
 
   try {
-    const result  = await pool.query(text, params);
+    const result  = await db.query(text, params);
     const duration = Date.now() - startMs;
     dbQueryDuration.record(duration, { operation });
     if (span) {
@@ -55,6 +59,37 @@ export async function query(text: string, params?: any[]): Promise<QueryResult> 
     if (span) span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
     console.error(JSON.stringify({ type: 'db_error', operation, message: err.message, query: text.slice(0, 200), timestamp: new Date().toISOString() }));
     throw err;
+  }
+}
+
+export async function query(text: string, params?: any[]): Promise<QueryResult> {
+  return runQuery(pool, text, params);
+}
+
+export async function withTransaction<T>(
+  fn: (tx: { query: (text: string, params?: any[]) => Promise<QueryResult> }) => Promise<T>,
+): Promise<T> {
+  const client: PoolClient = await pool.connect();
+
+  try {
+    await runQuery(client, 'BEGIN');
+    const result = await fn({ query: (text, params) => runQuery(client, text, params) });
+    await runQuery(client, 'COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackErr: any) {
+      console.error(JSON.stringify({
+        type: 'db_transaction',
+        event: 'rollback_failed',
+        message: rollbackErr.message,
+        timestamp: new Date().toISOString(),
+      }));
+    }
+    throw err;
+  } finally {
+    client.release();
   }
 }
 
@@ -92,4 +127,8 @@ export async function initDb(): Promise<void> {
   `);
 
   console.log(JSON.stringify({ type: 'db_init', status: 'ready', tables: ['users', 'products', 'orders'], timestamp: new Date().toISOString() }));
+}
+
+export async function closeDb(): Promise<void> {
+  await pool.end();
 }

@@ -20,7 +20,9 @@ export function requestLogger() {
     res.on('finish', async () => {
       const latencyMs = Date.now() - startMs;
       const status    = res.statusCode;
-      const route     = (req.route?.path as string | undefined) ?? req.path;
+      const matchedRoute = req.route?.path as string | undefined;
+      const route = matchedRoute ? `${req.baseUrl}${matchedRoute}` : req.originalUrl.split('?')[0];
+      const path = req.originalUrl.split('?')[0];
       const method    = req.method;
 
       // ── Enrich the active OTel span ──────────────────────────
@@ -49,7 +51,7 @@ export function requestLogger() {
       console.log(JSON.stringify({
         type:       'http_request',
         method,
-        path:       req.path,
+        path,
         route,
         status,
         latency_ms: latencyMs,

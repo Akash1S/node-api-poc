@@ -1,204 +1,226 @@
-# Node.js API POC — NirikshaAI Observability
+# node-api-poc
 
-A Node.js REST API that connects to PostgreSQL and Redis, integrated with NirikshaAI to collect traces, metrics, logs and evaluation scores. Built to test how NirikshaAI monitors a backend service and detects performance issues in real time.
+A Node.js REST API built with TypeScript, PostgreSQL, Redis, and NirikshaAI observability. Designed as a production-style proof of concept demonstrating how to instrument a backend service with distributed tracing, metrics, structured logs, and automated evaluation scoring.
 
 ---
 
-## What this POC does
+## Tech Stack
 
-- Connects to PostgreSQL for data storage and Redis as a cache layer
-- Every database query and Redis operation is traced automatically
-- Sends evaluation scores to NirikshaAI after each request (cache hit rate, response time, error rate)
-- All logs are structured JSON and tied to trace IDs
+| Layer | Technology |
+|---|---|
+| Runtime | Node.js 18+ |
+| Language | TypeScript |
+| Framework | Express |
+| Database | PostgreSQL |
+| Cache | Redis |
+| Observability | NirikshaAI (OTLP over gRPC + HTTP evals) |
+
+---
+
+## Features
+
+- **Users** — full CRUD with Redis read-through cache (60s TTL)
+- **Products** — full CRUD with Redis read-through cache (5min TTL)
+- **Orders** — create and list with JOIN queries, stock validation, and database transactions
+- **Observability** — per-request traces, metrics, structured logs, and eval scores sent to NirikshaAI
+- **Health check** — validates PostgreSQL and Redis connectivity
+- **Rate limiting** — 100 requests per 15 minutes per IP
+- **Graceful shutdown** — drains connections before exit
 
 ---
 
 ## Prerequisites
 
 - Node.js 18+
-- PostgreSQL
-- Redis
-- NirikshaAI account at [app.niriksha.ai](https://app.niriksha.ai)
-- API key 
+- PostgreSQL 14+
+- Redis 6+
+- NirikshaAI API key (optional — app runs in mock mode without it)
 
 ---
 
-## Install
+## Getting Started
+
+**1. Install dependencies**
 
 ```bash
-cd node-api-poc
 npm install
 ```
 
----
-
-## Configure
+**2. Configure environment**
 
 ```bash
 cp .env.example .env
 ```
 
-Set these in `.env`:
+Edit `.env` with your values:
 
 ```env
+# NirikshaAI
 NIRIKSHA_API_KEY=nai_your_key_here
+
+# PostgreSQL
 POSTGRES_HOST=localhost
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=yourpassword
+POSTGRES_PORT=5432
 POSTGRES_DB=apidb
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
+
+# Redis
 REDIS_HOST=localhost
+REDIS_PORT=6379
+
+# Server
+PORT=3000
+NODE_ENV=development
 ```
 
----
-
-## Run
+**3. Run**
 
 ```bash
+# Development (with hot reload)
 npm run dev
+
+# Production build
+npm run build && npm start
 ```
 
 ---
 
-## Endpoints
+## API Reference
 
-**Health**
+### Health
 
-| Method | Route | Description |
-|--------|-------|-------------|
-| GET | `/health` | Check PostgreSQL and Redis are up |
+```
+GET /health
+```
 
-**Users**
-
-| Method | Route | Description |
-|--------|-------|-------------|
-| GET | `/users` | Get all users (Redis cache → PostgreSQL fallback, 60s TTL) |
-| GET | `/users/:id` | Get user by ID (Redis cache → PostgreSQL fallback, 60s TTL) |
-| POST | `/users` | Create user |
-| PUT | `/users/:id` | Update user |
-| DELETE | `/users/:id` | Delete user |
-
-**Products**
-
-| Method | Route | Description |
-|--------|-------|-------------|
-| GET | `/products` | Get all products (Redis cache → PostgreSQL fallback, 5min TTL) |
-| GET | `/products/:id` | Get product by ID (Redis cache → PostgreSQL fallback, 5min TTL) |
-| POST | `/products` | Create product |
-| PUT | `/products/:id` | Update product |
-| DELETE | `/products/:id` | Delete product |
-
-**Orders** — no cache, always reads from PostgreSQL
-
-| Method | Route | Description |
-|--------|-------|-------------|
-| GET | `/orders` | Get all orders with user and product details (JOIN) |
-| GET | `/orders/:id` | Get order by ID with user and product details |
-| GET | `/orders/user/:userId` | Get all orders placed by a user |
-| POST | `/orders` | Place an order — validates user, checks stock, deducts stock |
+Returns PostgreSQL and Redis status.
 
 ---
 
-## Testing
+### Users
 
+```
+GET    /users           List all users
+GET    /users/:id       Get user by ID
+POST   /users           Create user
+PUT    /users/:id       Update user
+DELETE /users/:id       Delete user
+```
+
+**Create user:**
 ```bash
-# Health
-curl http://localhost:3000/health
-
-# ── Users ────────────────────────────────────────────────────
 curl -X POST http://localhost:3000/users \
   -H "Content-Type: application/json" \
   -d '{"name": "Akash Sharma", "email": "akash@example.com"}'
+```
 
-curl http://localhost:3000/users       # cache miss — hits PostgreSQL
-curl http://localhost:3000/users       # cache hit  — served from Redis
-curl http://localhost:3000/users/1
+---
 
-curl -X PUT http://localhost:3000/users/1 \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Akash S"}'
+### Products
 
-# ── Products ─────────────────────────────────────────────────
+```
+GET    /products        List all products
+GET    /products/:id    Get product by ID
+POST   /products        Create product
+PUT    /products/:id    Update product
+DELETE /products/:id    Delete product
+```
+
+**Create product:**
+```bash
 curl -X POST http://localhost:3000/products \
   -H "Content-Type: application/json" \
   -d '{"name": "Laptop", "description": "16GB RAM", "price": 999.99, "stock": 50}'
+```
 
-curl -X POST http://localhost:3000/products \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Mouse", "price": 29.99, "stock": 200}'
+---
 
-curl http://localhost:3000/products    # cache miss — hits PostgreSQL
-curl http://localhost:3000/products    # cache hit  — served from Redis (5min TTL)
-curl http://localhost:3000/products/1
+### Orders
 
-# ── Orders ───────────────────────────────────────────────────
-# Place an order — validates user, checks stock, deducts stock
+```
+GET  /orders              List all orders (with user and product details)
+GET  /orders/:id          Get order by ID
+GET  /orders/user/:userId List orders for a specific user
+POST /orders              Place an order
+```
+
+**Place an order:**
+```bash
 curl -X POST http://localhost:3000/orders \
   -H "Content-Type: application/json" \
   -d '{"user_id": 1, "product_id": 1, "quantity": 2}'
-
-# Try ordering more than available stock
-curl -X POST http://localhost:3000/orders \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": 1, "product_id": 1, "quantity": 9999}'
-
-curl http://localhost:3000/orders              # all orders with JOIN
-curl http://localhost:3000/orders/1            # single order
-curl http://localhost:3000/orders/user/1       # all orders by user 1
 ```
+
+Order placement validates user existence, checks available stock, deducts stock atomically, and calculates the total price.
 
 ---
 
-## What NirikshaAI receives
+## Observability
 
-**Trace for each request:**
+### Transport
 
+| Channel | Endpoint | Data |
+|---|---|---|
+| gRPC (OTLP) | `grpc-ingest.niriksha.ai:443` | Traces, metrics, logs |
+| HTTP | `https://app.niriksha.ai` | Eval scores |
+
+### Traces
+
+Every request produces a trace with spans for:
+- Incoming HTTP request (method, route, status, latency)
+- Redis GET/SET operations (hit/miss)
+- PostgreSQL queries (operation, duration, rows)
+
+### Metrics
+
+| Metric | Description |
+|---|---|
+| `api.requests.total` | Request count by route, method, and status |
+| `api.request.duration_ms` | Response time histogram |
+| `cache.hits.total` | Redis cache hits |
+| `cache.misses.total` | Redis cache misses |
+| `db.query.duration_ms` | PostgreSQL query execution time |
+| `api.errors.total` | Error count by route and error type |
+
+### Eval Scores
+
+Sent after every request (except `/health`):
+
+| Eval | Scoring |
+|---|---|
+| `api_latency` | 1.0 = under 50ms, 0.7 = under 200ms, 0.3 = under 1s, 0.0 = over 1s |
+| `api_health` | 1.0 = 2xx/3xx, 0.5 = 4xx, 0.0 = 5xx |
+
+If `NIRIKSHA_API_KEY` is not set, the service starts normally but no data is sent upstream.
+
+### Verify Connectivity
+
+```bash
+npm run check:niriksha
 ```
-HTTP GET /users/1
-  └── users.findOne
-        cache.hit = false
-        └── Redis GET users:1        1ms
-        └── pg SELECT WHERE id      12ms
-              db.operation = SELECT
-              db.rows_affected = 1
-              db.duration_ms = 12
-```
 
-**Metrics:**
-
-| Metric | What it tracks |
-|--------|---------------|
-| `api.requests.total` | Request count by route and status |
-| `api.request.duration_ms` | Response time |
-| `cache.hits.total` | Redis hits |
-| `cache.misses.total` | Redis misses |
-| `db.query.duration_ms` | PostgreSQL query time |
-| `api.errors.total` | 4xx and 5xx counts |
-
-**Eval scores per request:**
-
-| Eval | Score |
-|------|-------|
-| `cache_hit_rate` | 1.0 = Redis hit, 0.0 = miss |
-| `api_latency` | 1.0 = under 50ms, 0.0 = over 1s |
-| `api_health` | 1.0 = success, 0.0 = server error |
+Checks HTTP reachability to the eval API and gRPC/HTTP2 connectivity to the OTLP ingest endpoint.
 
 ---
 
-## Project structure
+## Project Structure
 
 ```
 src/
-├── instrumentation.ts     # SDK init — loads before everything else
-├── index.ts               # Express app and server startup
-├── db.ts                  # PostgreSQL connection and query wrapper
-├── cache.ts               # Redis client
-├── metrics.ts             # Custom metrics
-├── routes/
-│   ├── users.ts           # User CRUD — Redis cache 60s TTL
-│   ├── products.ts        # Product CRUD — Redis cache 5min TTL
-│   └── orders.ts          # Order CRUD — no cache, JOIN queries, stock check
-└── middleware/
-    └── logger.ts          # Request logging and eval submission
+├── instrumentation.ts        NirikshaAI SDK initialisation
+├── index.ts                  Express app and server startup
+├── db.ts                     PostgreSQL connection and query wrapper
+├── cache.ts                  Redis client
+├── metrics.ts                OpenTelemetry metric instruments
+├── validation.ts             Request input validation helpers
+├── checkNirikshaTransports.ts  Transport connectivity check
+├── middleware/
+│   └── logger.ts             Request logging and eval submission
+└── routes/
+    ├── users.ts              User CRUD — Redis cache 60s TTL
+    ├── products.ts           Product CRUD — Redis cache 5min TTL
+    └── orders.ts             Order CRUD — no cache, JOIN queries, stock check
 ```
 
 ---
