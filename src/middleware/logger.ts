@@ -1,7 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { trace } from '@opentelemetry/api';
+import { trace, context } from '@opentelemetry/api';
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
 import { submitEvalsBatch, isInitialized } from '@nirikshaai/sdk';
 import { requestCounter, requestDuration, errorCounter } from '../metrics';
+
+const otelLogger = logs.getLogger('node-api-poc', '1.0.0');
 
 // Scores API latency: < 50ms = excellent, < 200ms = ok, < 1000ms = slow, >= 1000ms = critical
 function latencyScore(ms: number): { score: number; label: string } {
@@ -47,8 +50,8 @@ export function requestLogger() {
         errorCounter.add(1, { route, method, error_type: '4xx' });
       }
 
-      // ── Structured log (captured by Niriksha enableLogs) ─────
-      console.log(JSON.stringify({
+      // ── Structured log — stdout + OTel log pipeline → Niriksha
+      const logBody = JSON.stringify({
         type:       'http_request',
         method,
         path,
@@ -59,7 +62,27 @@ export function requestLogger() {
         user_agent: (req.get('user-agent') ?? '').slice(0, 200),
         trace_id:   span?.spanContext().traceId,
         timestamp:  new Date().toISOString(),
-      }));
+      });
+      console.log(logBody);
+
+      const severity = status >= 500 ? SeverityNumber.ERROR
+                     : status >= 400 ? SeverityNumber.WARN
+                     : SeverityNumber.INFO;
+      otelLogger.emit({
+        severityNumber: severity,
+        severityText:   status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO',
+        body:           'http_request',
+        attributes: {
+          'http.method':      method,
+          'http.route':       route,
+          'http.path':        path,
+          'http.status_code': status,
+          'http.latency_ms':  latencyMs,
+          'client.ip':        req.ip ?? '',
+          'trace.id':         span?.spanContext().traceId ?? '',
+        },
+        context: context.active(),
+      });
 
       // ── Evals ─────────────────────────────────────────────────
       const traceId = span?.spanContext().traceId;

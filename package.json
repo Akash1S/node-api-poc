@@ -4,10 +4,12 @@
   "description": "Node.js REST API with PostgreSQL + Redis + Niriksha AI observability",
   "main": "dist/index.js",
   "scripts": {
+    "postinstall": "patch-package",
     "dev": "ts-node --require ./src/instrumentation.ts src/index.ts",
     "build": "tsc",
     "start": "node --require ./dist/instrumentation.js dist/index.js",
-    "check:niriksha": "ts-node src/checkNirikshaTransports.ts"
+    "check:niriksha": "ts-node src/checkNirikshaTransports.ts",
+    "traffic": "ts-node src/trafficGenerator.ts"
   },
   "dependencies": {
     "@nirikshaai/sdk": "latest",
@@ -20,6 +22,9 @@
     "ioredis": "^5.3.2",
     "pg": "^8.11.5"
   },
+  "engines": {
+    "node": ">=18 <23"
+  },
   "overrides": {
     "@opentelemetry/sdk-node": "0.52.1"
   },
@@ -28,6 +33,7 @@
     "@types/helmet": "^0.0.48",
     "@types/node": "^20.14.0",
     "@types/pg": "^8.11.6",
+    "patch-package": "^8.0.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.5"
   }

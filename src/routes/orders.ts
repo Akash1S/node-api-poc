@@ -1,6 +1,9 @@
 import { Router, Request, Response } from 'express';
-import { trace, SpanStatusCode } from '@opentelemetry/api';
+import { trace, SpanStatusCode, context } from '@opentelemetry/api';
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
 import { submitEvalsBatch, isInitialized } from '@nirikshaai/sdk';
+
+const otelLogger = logs.getLogger('node-api-poc-orders', '1.0.0');
 import { query, withTransaction } from '../db';
 import { invalidateCacheKeys } from '../cache';
 import { parsePositiveInt } from '../validation';
@@ -33,6 +36,7 @@ router.get('/', async (_req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'GET /orders', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'GET /orders', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to fetch orders' });
     } finally {
       span.end();
@@ -60,6 +64,7 @@ router.get('/user/:userId', async (req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'GET /orders/user/:userId', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'GET /orders/user/:userId', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to fetch orders' });
     } finally {
       span.end();
@@ -93,6 +98,7 @@ router.get('/:id', async (req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'GET /orders/:id', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'GET /orders/:id', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to fetch order' });
     } finally {
       span.end();
@@ -194,6 +200,7 @@ router.post('/', async (req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'POST /orders', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'POST /orders', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to create order' });
     } finally {
       span.end();

@@ -11,6 +11,7 @@ import { requestLogger } from './middleware/logger';
 import usersRouter from './routes/users';
 import productsRouter from './routes/products';
 import ordersRouter from './routes/orders';
+import dblogsRouter from './routes/dblogs';
 
 const port = Number(process.env.PORT ?? 3000);
 if (isNaN(port) || port < 1 || port > 65535) {
@@ -63,7 +64,7 @@ app.get('/health', async (_req, res) => {
 
 app.use(rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: parseInt(process.env.RATE_LIMIT_MAX ?? '1000', 10),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests - please try again later' },
@@ -72,6 +73,7 @@ app.use(rateLimit({
 app.use('/users', usersRouter);
 app.use('/products', productsRouter);
 app.use('/orders', ordersRouter);
+app.use('/db-logs', dblogsRouter);
 
 app.use((req: Request, res: Response) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl.split('?')[0]}` });
@@ -113,7 +115,9 @@ async function start(): Promise<void> {
     console.log('  GET    /products       GET /products/:id');
     console.log('  POST   /products       PUT /products/:id       DELETE /products/:id');
     console.log('  GET    /orders         GET /orders/:id         GET /orders/user/:userId');
-    console.log('  POST   /orders\n');
+    console.log('  POST   /orders');
+    console.log('  GET    /db-logs        GET /db-logs/errors');
+    console.log('  POST   /db-logs/test-error\n');
   });
 
   server.keepAliveTimeout = 61_000;
@@ -155,6 +159,11 @@ process.on('uncaughtException', (err) => {
 });
 
 process.on('unhandledRejection', (reason: any) => {
-  console.error(JSON.stringify({ type: 'unhandled_rejection', message: reason?.message ?? String(reason), timestamp: new Date().toISOString() }));
+  console.error(JSON.stringify({
+    type: 'unhandled_rejection',
+    message: reason?.message ?? String(reason),
+    stack: reason?.stack,
+    timestamp: new Date().toISOString(),
+  }));
   void shutdown(1);
 });

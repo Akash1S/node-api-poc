@@ -1,0 +1,73 @@
+services:
+
+  app:
+    build: .
+    container_name: node-api-poc
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: apiuser
+      POSTGRES_PASSWORD: apipassword
+      POSTGRES_DB: apidb
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      NIRIKSHA_API_KEY: ${NIRIKSHA_API_KEY}
+      RATE_LIMIT_MAX: 10000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  traffic:
+    build: .
+    container_name: node-api-poc-traffic
+    environment:
+      NODE_ENV: production
+      BASE_URL: http://app:3000
+      TRAFFIC_INTERVAL_MS: 2000
+    depends_on:
+      - app
+    restart: unless-stopped
+    command: ["node", "dist/trafficGenerator.js"]
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: node-api-poc-postgres
+    environment:
+      POSTGRES_USER: apiuser
+      POSTGRES_PASSWORD: apipassword
+      POSTGRES_DB: apidb
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apiuser -d apidb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: node-api-poc-redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

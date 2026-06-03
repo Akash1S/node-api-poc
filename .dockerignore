@@ -1,0 +1,6 @@
+node_modules
+dist
+*.log
+server.log
+.git
+.env

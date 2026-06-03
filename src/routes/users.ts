@@ -1,6 +1,9 @@
 import { Router, Request, Response } from 'express';
-import { trace, SpanStatusCode } from '@opentelemetry/api';
+import { trace, SpanStatusCode, context } from '@opentelemetry/api';
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
 import { submitEvalsBatch, isInitialized } from '@nirikshaai/sdk';
+
+const otelLogger = logs.getLogger('node-api-poc-users', '1.0.0');
 import { query } from '../db';
 import { CACHE_TTL_SECONDS, invalidateCacheKeys, readCacheValue, writeCacheValue } from '../cache';
 import { cacheHitsCounter, cacheMissCounter } from '../metrics';
@@ -63,6 +66,7 @@ router.get('/', async (_req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'GET /users', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'GET /users', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to fetch users' });
     } finally {
       span.end();
@@ -116,6 +120,7 @@ router.get('/:id', async (req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'GET /users/:id', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'GET /users/:id', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to fetch user' });
     } finally {
       span.end();
@@ -146,6 +151,7 @@ router.post('/', async (req: Request, res: Response) => {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       const isDuplicate = err.code === '23505';
       console.error(JSON.stringify({ type: 'route_error', route: 'POST /users', message: err.message, is_duplicate: isDuplicate, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'POST /users', 'error.message': err.message, 'error.is_duplicate': isDuplicate }, context: context.active() });
       res.status(isDuplicate ? 409 : 500).json({ error: isDuplicate ? 'Email already exists' : 'Failed to create user' });
     } finally {
       span.end();
@@ -194,6 +200,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       const isDuplicate = err.code === '23505';
       console.error(JSON.stringify({ type: 'route_error', route: 'PUT /users/:id', message: err.message, is_duplicate: isDuplicate, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'PUT /users/:id', 'error.message': err.message, 'error.is_duplicate': isDuplicate }, context: context.active() });
       res.status(isDuplicate ? 409 : 500).json({ error: isDuplicate ? 'Email already exists' : 'Failed to update user' });
     } finally {
       span.end();
@@ -217,6 +224,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
     } catch (err: any) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
       console.error(JSON.stringify({ type: 'route_error', route: 'DELETE /users/:id', message: err.message, timestamp: new Date().toISOString() }));
+      otelLogger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', body: 'route_error', attributes: { 'http.route': 'DELETE /users/:id', 'error.message': err.message }, context: context.active() });
       res.status(500).json({ error: 'Failed to delete user' });
     } finally {
       span.end();
